@@ -64,18 +64,25 @@ public class Db2OffsetContext extends CommonOffsetContext<SourceInfo> {
 
     @Override
     public Map<String, ?> getOffset() {
-        if (getSnapshot().isPresent()) {
+        if (getSnapshot().isPresent() && getSnapshot().get() != SnapshotType.INCREMENTAL) {
             return Collect.hashMapOf(
                     AbstractSourceInfo.SNAPSHOT_KEY, getSnapshot().get().toString(),
                     SNAPSHOT_COMPLETED_KEY, snapshotCompleted,
                     SourceInfo.COMMIT_LSN_KEY, sourceInfo.getCommitLsn().toString());
         }
         else {
-            return incrementalSnapshotContext.store(transactionContext.store(Collect.hashMapOf(
+            final Map<String, Object> offset = Collect.hashMapOf(
                     SourceInfo.COMMIT_LSN_KEY, sourceInfo.getCommitLsn().toString(),
                     SourceInfo.CHANGE_LSN_KEY,
                     sourceInfo.getChangeLsn() == null ? null : sourceInfo.getChangeLsn().toString(),
-                    EVENT_SERIAL_NO_KEY, eventSerialNo)));
+                    EVENT_SERIAL_NO_KEY, eventSerialNo);
+            if (getSnapshot().isPresent()) {
+                // The events of an incremental snapshot window are emitted while streaming, so besides being
+                // marked as snapshot events they must keep the stream position and the incremental snapshot state
+                offset.put(AbstractSourceInfo.SNAPSHOT_KEY, getSnapshot().get().toString());
+                offset.put(SNAPSHOT_COMPLETED_KEY, snapshotCompleted);
+            }
+            return incrementalSnapshotContext.store(transactionContext.store(offset));
         }
     }
 
